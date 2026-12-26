@@ -131,7 +131,12 @@ def test_environment_store_feeds_imap_example(monkeypatch):
     seen = _patch_ssl(monkeypatch)
 
     with _isolated_manager(manager):
-        manager.set_credential("my_mail", IMAP_SECRET, credential_type="imap")
+        manager.set_credential(
+            "my_mail",
+            IMAP_SECRET,
+            credential_type="imap",
+            provider_name="EnvironmentCredentialProvider",
+        )
         try:
             df, details = read_data(EXAMPLE_YAML)
         finally:
