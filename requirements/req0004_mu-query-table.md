@@ -4,7 +4,7 @@ title: "A mu search is a lynguine message table"
 status: "Implemented"
 priority: "High"
 created: "2026-11-02"
-last_updated: "2026-11-02"
+last_updated: "2026-12-26"
 related_tenets: []
 stakeholders:
 - Operators who already index Maildir with mu
@@ -59,6 +59,9 @@ or stacking one spec per folder.
 `type: maildir` (REQ-0003) remains the folder scan and must work
 without mu. This requirement is retrieval over an operator-maintained
 index, not a fast path inside `type: maildir`.
+
+Listing `body` as an extra column is REQ-0006 / CIP-0006: for `type: mu`
+the text comes from `mu view`, not from a second MIME parse of `path`.
 
 notmuch is a different indexer and is not this requirement.
 
