@@ -24,6 +24,8 @@ SAMPLE_HIT = {
     "subject": "Hello",
     "message-id": "<id@ex>",
     "from": [{"email": "a@example.org", "name": "Ada"}],
+    "to": [{"email": "b@example.org", "name": "Bob"}],
+    "cc": [{"email": "c@example.org", "name": "Cara"}],
     "date-unix": 1793531510,
     "maildir": "/cam/INBOX",
 }
@@ -65,6 +67,7 @@ def test_read_mu_maps_json2(monkeypatch):
         )
 
     monkeypatch.setattr("lynguine_maildir.mu.subprocess.run", run)
+    monkeypatch.setattr("lynguine_maildir.mu_decode.subprocess.run", run)
     df = read_mu({"query": "date:today", "limit": 7})
     assert list(df.columns)[:5] == COLUMNS
     assert "body" in df.columns
@@ -72,8 +75,14 @@ def test_read_mu_maps_json2(monkeypatch):
         "1793607149_7.host,U=521910,FMD5=abc"
     ]
     assert df["from"].tolist() == ["Ada <a@example.org>"]
+    assert df["sender"].tolist() == ["Ada <a@example.org>"]
+    assert df["to"].tolist() == ["Bob <b@example.org>"]
+    assert df["to_emails"].tolist() == ["b@example.org"]
+    assert df["cc_emails"].tolist() == ["c@example.org"]
     assert df["date"].tolist() == ["2026-11-01T11:11:50Z"]
     assert df["maildir"].tolist() == ["/cam/INBOX"]
+    assert df["attachments"].tolist() == [""]
+    assert df["attachment_paths"].tolist() == [""]
     argv = captured["argv"]
     assert argv[:6] == [
         "mu",
@@ -94,6 +103,10 @@ def test_read_mu_exit_2_empty(monkeypatch):
         "lynguine_maildir.mu.subprocess.run",
         _run_ok("no matches for search expression\n", returncode=2),
     )
+    monkeypatch.setattr(
+        "lynguine_maildir.mu_decode.subprocess.run",
+        _run_ok("no matches for search expression\n", returncode=2),
+    )
     df = read_mu({"query": "date:2w"})
     assert list(df.columns)[:5] == COLUMNS
     assert len(df) == 0
@@ -102,6 +115,10 @@ def test_read_mu_exit_2_empty(monkeypatch):
 def test_read_mu_nonzero_includes_stderr(monkeypatch):
     monkeypatch.setattr(
         "lynguine_maildir.mu.subprocess.run",
+        _run_ok("", returncode=1, stderr="database locked\n"),
+    )
+    monkeypatch.setattr(
+        "lynguine_maildir.mu_decode.subprocess.run",
         _run_ok("", returncode=1, stderr="database locked\n"),
     )
     with pytest.raises(ValueError, match="database locked"):
@@ -113,6 +130,7 @@ def test_read_mu_missing_binary(monkeypatch):
         raise FileNotFoundError("mu")
 
     monkeypatch.setattr("lynguine_maildir.mu.subprocess.run", boom)
+    monkeypatch.setattr("lynguine_maildir.mu_decode.subprocess.run", boom)
     with pytest.raises(ValueError, match="mu binary"):
         read_mu({"query": "from:x"})
 

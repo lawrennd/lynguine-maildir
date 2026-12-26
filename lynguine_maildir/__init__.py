@@ -2,8 +2,9 @@
 
 This is inbound mail for *access*, not referia's outbound ``type: email``
 drafts. Importing this module registers ``type: maildir`` (local replica,
-no credential), ``type: mu`` (operator mu index, no credential), and
-``type: imap`` (live mailbox; lynguine binds ``credential_value``).
+no credential), ``type: mu`` (operator mu index, no credential),
+``type: imap`` (live mailbox; lynguine binds ``credential_value``), and
+``remote.type: offlineimap`` (kit sync into a named Maildir).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from .maildir import read_maildir
 from .mu import read_mu
 from .oauth import ImapOAuthError
 from .reader import ImapAccessError, read_imap
+from .remote import materialise_offlineimap
 
 get_credential_manager().register_validator("imap", validate_imap)
 
@@ -38,6 +40,7 @@ def register():
 __all__ = [
     "ImapAccessError",
     "ImapOAuthError",
+    "materialise_offlineimap",
     "read_imap",
     "read_maildir",
     "read_mu",

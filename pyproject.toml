@@ -30,6 +30,9 @@ imap = "lynguine_maildir"
 maildir = "lynguine_maildir"
 mu = "lynguine_maildir"
 
+[tool.poetry.plugins."lynguine.remote_types"]
+offlineimap = "lynguine_maildir"
+
 [build-system]
 requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"

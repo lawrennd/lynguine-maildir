@@ -1,7 +1,8 @@
 """Read a mu find query into a DataFrame.
 
-The mu database is the store. This module runs ``mu find`` and does not
-index, init, or alter Maildir files.
+The mu database is the store. This module runs ``mu find`` for rows,
+``mu view`` for listing bodies, and ``mu extract`` for attachments. It
+does not index, init, or alter Maildir files.
 """
 
 from __future__ import annotations
@@ -13,11 +14,27 @@ from pathlib import Path
 
 import pandas as pd
 
-from .body import body_images_option, listing_body
+from .attachments import (
+    attachment_paths_field,
+    attachments_markdown,
+)
+from .body import body_images_option
 from .maildir import _maildir_uid
+from .mu_decode import mu_extract_attachments, mu_view_body
 from .reader import COLUMNS
 
-_EXTRA = ["path", "maildir", "body"]
+_EXTRA = [
+    "path",
+    "maildir",
+    "body",
+    "sender",
+    "to",
+    "cc",
+    "to_emails",
+    "cc_emails",
+    "attachments",
+    "attachment_paths",
+]
 _COLUMNS = COLUMNS + _EXTRA
 _STDERR_LIMIT = 500
 _NO_MATCH_EXIT = 2
@@ -27,8 +44,9 @@ def read_mu(details: dict) -> pd.DataFrame:
     """Read message metadata matching a mu query.
 
     Required YAML: ``query:``. Optional: ``limit``, ``muhome``,
-    ``binary``, ``body_images`` (``omit`` or ``url``). ``credential:``,
-    ``path:``, and ``folder:`` are not accepted.
+    ``binary``, ``body_images`` (``omit`` or ``url``),
+    ``attachments_dir`` (extract named MIME parts for listing links /
+    forward). ``credential:``, ``path:``, and ``folder:`` are not accepted.
     """
     if details.get("credential") is not None:
         raise ValueError('Type "mu" does not take credential:')
@@ -41,8 +59,33 @@ def read_mu(details: dict) -> pd.DataFrame:
     argv = _argv(details, query)
     completed = _run(argv, binary=argv[0])
     images = body_images_option(details, type_name="mu")
-    rows = [_row_from_hit(hit, images=images) for hit in _hits(completed)]
+    attachments_dir = _attachments_dir(details)
+    binary = argv[0]
+    muhome = details.get("muhome")
+    if isinstance(muhome, str) and muhome.strip():
+        muhome = str(Path(muhome.strip()).expanduser())
+    else:
+        muhome = None
+    rows = [
+        _row_from_hit(
+            hit,
+            images=images,
+            attachments_dir=attachments_dir,
+            binary=binary,
+            muhome=muhome,
+        )
+        for hit in _hits(completed)
+    ]
     return pd.DataFrame(rows, columns=_COLUMNS)
+
+
+def _attachments_dir(details: dict) -> Path | None:
+    raw = details.get("attachments_dir")
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError('Type "mu" attachments_dir: must be a non-empty string')
+    return Path(raw.strip()).expanduser()
 
 
 def _query(details: dict) -> str:
@@ -132,35 +175,102 @@ def _hits(completed: subprocess.CompletedProcess) -> list[dict]:
     return [item for item in payload if isinstance(item, dict)]
 
 
-def _row_from_hit(hit: dict, *, images: str = "omit") -> dict[str, str]:
+def _row_from_hit(
+    hit: dict,
+    *,
+    images: str = "omit",
+    attachments_dir: Path | None = None,
+    binary: str = "mu",
+    muhome: str | None = None,
+) -> dict[str, str]:
     path = str(hit.get("path") or "")
+    uid = _maildir_uid(Path(path).name) if path else ""
+    sender = _address_field(hit.get("from"))
+    to_display = _address_field(hit.get("to"), multi=True)
+    cc_display = _address_field(hit.get("cc"), multi=True)
+    to_emails = _email_list(hit.get("to"))
+    cc_emails = _email_list(hit.get("cc"))
+    attachments = ""
+    attachment_paths = ""
+    if path and attachments_dir is not None:
+        dest = attachments_dir / (uid or "unknown")
+        rel = dest.as_posix().lstrip("./")
+        href_prefix = f"/document/{rel}"
+        items = mu_extract_attachments(
+            path,
+            dest,
+            binary=binary,
+            muhome=muhome,
+            href_prefix=href_prefix,
+        )
+        attachments = attachments_markdown(items)
+        attachment_paths = attachment_paths_field(items)
     return {
-        "uid": _maildir_uid(Path(path).name) if path else "",
+        "uid": uid,
         "message_id": str(hit.get("message-id") or ""),
         "subject": str(hit.get("subject") or ""),
-        "from": _from_field(hit.get("from")),
+        "from": sender,
         "date": _date_field(hit),
         "path": path,
         "maildir": str(hit.get("maildir") or ""),
-        "body": listing_body(path, images=images),
+        "body": mu_view_body(
+            path, binary=binary, muhome=muhome, images=images
+        ),
+        # `sender` mirrors From for Liquid (``from`` is awkward as a var name).
+        "sender": sender,
+        "to": to_display,
+        "cc": cc_display,
+        "to_emails": to_emails,
+        "cc_emails": cc_emails,
+        "attachments": attachments,
+        "attachment_paths": attachment_paths,
     }
 
 
-def _from_field(value) -> str:
+def _address_field(value, *, multi: bool = False) -> str:
+    people = _people(value)
+    if not people:
+        return ""
+    if not multi:
+        return people[0]
+    return ", ".join(people)
+
+
+def _email_list(value) -> str:
+    emails: list[str] = []
+    for item in _raw_people(value):
+        email = str(item.get("email") or "").strip()
+        if email:
+            emails.append(email)
+    return ", ".join(emails)
+
+
+def _people(value) -> list[str]:
+    out: list[str] = []
+    for item in _raw_people(value):
+        name = str(item.get("name") or "").strip()
+        email = str(item.get("email") or "").strip()
+        if name and email:
+            out.append(f"{name} <{email}>")
+        elif email or name:
+            out.append(name or email)
+    return out
+
+
+def _raw_people(value) -> list[dict]:
     if not value:
-        return ""
+        return []
     if isinstance(value, str):
-        return value
-    if not isinstance(value, list) or not value:
-        return ""
-    first = value[0]
-    if not isinstance(first, dict):
-        return str(first)
-    name = str(first.get("name") or "").strip()
-    email = str(first.get("email") or "").strip()
-    if name and email:
-        return f"{name} <{email}>"
-    return name or email
+        return [{"name": "", "email": value}] if value.strip() else []
+    if not isinstance(value, list):
+        return []
+    out: list[dict] = []
+    for item in value:
+        if isinstance(item, dict):
+            out.append(item)
+        elif isinstance(item, str) and item.strip():
+            out.append({"name": "", "email": item.strip()})
+    return out
 
 
 def _date_field(hit: dict) -> str:

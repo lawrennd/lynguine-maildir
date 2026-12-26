@@ -15,7 +15,9 @@ https://github.com/lawrennd/lynguine/blob/main/docs/getting_started/io_plugins.r
 
 YAML names a filesystem path to **one** Maildir folder (the directory that
 contains `cur/` and `new/`). There is no credential. Syncing that tree from
-IMAP (offlineimap, mbsync, or similar) is outside this package.
+IMAP can stay operator-run (offlineimap, mbsync). A flow may also name
+`remote.type: offlineimap` so the kit fills a specified Maildir as an
+access-stage step (see below).
 
 ```yaml
 input:
@@ -39,8 +41,9 @@ to `cur/`. The type is read-only.
 ## mu queries
 
 YAML names a **mu-query** expression, not a folder path and not a
-credential. This package runs `mu find --format=json2`. It does not run
-`mu init` or `mu index`.
+credential. This package runs `mu find --format=json2` for the row set,
+`mu view` for listing `body`, and `mu extract` when `attachments_dir:` is
+set. It does not run `mu init` or `mu index` unless `remote.mu_index: true`.
 
 ```bash
 mu init --maildir=~/Maildir
@@ -61,9 +64,32 @@ Optional keys: `limit` (newest first, maps to `--maxnum`), `muhome`,
 `binary` (if `mu` is not on `PATH`). Folder restriction belongs in the
 query (`maildir:/cam/INBOX`). Same five columns as Maildir; `uid` is
 still the Maildir basename with flags stripped. Extra `path`,
-`maildir`, and truncated markdown `body` columns are allowed (Safe
-Links unwrapped; `body_images: omit` or `url`). Zero matches is an
-empty frame. The type is read-only.
+`maildir`, and truncated `body` columns are allowed (decoded by
+`mu view`; Safe Links unwrapped; `body_images: omit` or `url`).
+Zero matches is an empty frame. The type is read-only.
+
+## Remote materialise
+
+`remote.type: offlineimap` wraps the operator kit and writes into the
+Maildir root named by `remote.maildir`. `refresh: false` (default) skips
+IMAP. `refresh: true` runs incremental sync. `mu_index: true` then runs
+`mu init` / `mu index`.
+
+```yaml
+plugins:
+  - lynguine_maildir
+
+input:
+  type: mu
+  query: "maildir:/cam/INBOX AND date:2w"
+  remote:
+    type: offlineimap
+    account: cam
+    config: ~/lawrennd/offlineimap/offlineimaprc
+    maildir: ~/lawrennd/offlineimap/Maildir
+    refresh: true
+    mu_index: true
+```
 
 ## Live IMAP
 
@@ -128,6 +154,8 @@ stays unseen (`BODY.PEEK`, read-only `SELECT`).
 
 ## Status
 
-`type: maildir`, `type: mu`, and live `type: imap` (LOGIN and XOAUTH2)
-are in place. Tests use a Maildir fixture, a fake `mu` binary, and mock
-IMAP/MSAL; they do not open a network connection or a live mu index.
+`type: maildir`, `type: mu`, live `type: imap` (LOGIN and XOAUTH2), and
+`remote.type: offlineimap` are in place. `type: mu` decodes bodies with
+`mu view`. Tests use a Maildir fixture, fake `mu` / `offlineimap`
+binaries, and mock IMAP/MSAL; they do not open a network connection or a
+live mu index.
