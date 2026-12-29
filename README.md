@@ -91,6 +91,16 @@ input:
     mu_index: true
 ```
 
+A completed sync is not repeated within `refresh_interval` seconds (default
+300), so a server that reloads the flow later fetches new mail. Set it to
+`0` to sync on every load.
+
+When several `accounts:` are listed and one fails, the others still sync and
+a warning in the log names the failed account and the likely cause. Mail
+already on disk for that account stays readable but may be out of date. The
+load raises if no account is up to date. offlineimap's own output is never
+copied into errors or logs, because it can include sign-in secrets.
+
 ## Live IMAP
 
 When there is no local replica, `type: imap` still reads the mailbox.
